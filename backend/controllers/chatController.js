@@ -46,45 +46,99 @@ exports.uploadPDF = async (req, res, next) => {
 };
 
 /**
+ * Checks the body of an ask request.
+ * Returns { error, status } when invalid, or { doc, question, history } when valid.
+ */
+const parseAskRequest = (body) => {
+  const { documentId, question, history } = body || {};
+
+  if (typeof question !== "string" || !question.trim()) {
+    return { status: 400, error: "Please provide a question." };
+  }
+  if (question.length > MAX_QUESTION_LENGTH) {
+    return { status: 400, error: `Questions must be under ${MAX_QUESTION_LENGTH} characters.` };
+  }
+
+  const doc = documentStore.get(documentId);
+  if (!doc) {
+    return { status: 404, error: "Document not found or expired. Please upload the PDF again." };
+  }
+
+  // Keep only well-formed history entries
+  const safeHistory = Array.isArray(history)
+    ? history.filter(
+        (m) =>
+          m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string"
+      )
+    : [];
+
+  return { doc, question: question.trim(), history: safeHistory };
+};
+
+/**
  * POST /api/chat/ask
  * Body: { documentId, question, history? }
+ * Returns the full answer at once.
  */
 exports.askQuestion = async (req, res, next) => {
   try {
-    const { documentId, question, history } = req.body || {};
+    const parsed = parseAskRequest(req.body);
+    if (parsed.error) return res.status(parsed.status).json({ error: parsed.error });
 
-    if (typeof question !== "string" || !question.trim()) {
-      return res.status(400).json({ error: "Please provide a question." });
-    }
-    if (question.length > MAX_QUESTION_LENGTH) {
-      return res
-        .status(400)
-        .json({ error: `Questions must be under ${MAX_QUESTION_LENGTH} characters.` });
-    }
-
-    const doc = documentStore.get(documentId);
-    if (!doc) {
-      return res
-        .status(404)
-        .json({ error: "Document not found or expired. Please upload the PDF again." });
-    }
-
-    // Keep only well-formed history entries
-    const safeHistory = Array.isArray(history)
-      ? history.filter(
-          (m) =>
-            m &&
-            (m.role === "user" || m.role === "assistant") &&
-            typeof m.content === "string"
-        )
-      : [];
-
-    const sources = await embeddingService.queryStore(doc.store, question.trim());
-    const answer = await geminiService.askGemini(sources, question.trim(), safeHistory);
+    const sources = await embeddingService.queryStore(parsed.doc.store, parsed.question);
+    const answer = await geminiService.askGemini(sources, parsed.question, parsed.history);
 
     res.json({ answer, sources });
   } catch (err) {
     next(err);
+  }
+};
+
+/**
+ * POST /api/chat/ask/stream
+ * Body: { documentId, question, history? }
+ * Streams the answer as newline-delimited JSON (one event per line):
+ *   {"type":"sources","sources":[...]}
+ *   {"type":"token","text":"..."}   (repeated)
+ *   {"type":"done"}
+ *   {"type":"error","error":"..."}  (only if something fails mid-stream)
+ */
+exports.askQuestionStream = async (req, res, next) => {
+  const parsed = parseAskRequest(req.body);
+  if (parsed.error) return res.status(parsed.status).json({ error: parsed.error });
+
+  let sources;
+  try {
+    sources = await embeddingService.queryStore(parsed.doc.store, parsed.question);
+  } catch (err) {
+    return next(err);
+  }
+
+  res.setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("X-Accel-Buffering", "no"); // stop proxies from holding back the stream
+  res.flushHeaders();
+
+  const send = (event) => res.write(JSON.stringify(event) + "\n");
+
+  // Stop generating if the user closes the page or presses Stop
+  let closed = false;
+  res.on("close", () => {
+    closed = true;
+  });
+
+  try {
+    send({ type: "sources", sources });
+    for await (const text of geminiService.streamGemini(sources, parsed.question, parsed.history)) {
+      if (closed) break;
+      send({ type: "token", text });
+    }
+    if (!closed) send({ type: "done" });
+  } catch (err) {
+    console.error(err);
+    if (!closed) send({ type: "error", error: "Something went wrong while generating the answer." });
+  } finally {
+    res.end();
   }
 };
 

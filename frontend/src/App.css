@@ -335,6 +335,22 @@ button.ghost:hover {
   }
 }
 
+/* Blinking cursor while the answer is being written */
+.message.streaming > :last-child::after {
+  content: "▍";
+  margin-left: 2px;
+  animation: blink 1s infinite;
+}
+
+button.stop {
+  background: var(--error);
+}
+
+button.stop:hover:not(:disabled) {
+  background: var(--error);
+  opacity: 0.85;
+}
+
 .composer {
   display: flex;
   gap: 10px;

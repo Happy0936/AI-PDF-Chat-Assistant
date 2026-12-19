@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
-import { askQuestion, deleteDocument, uploadPdf } from "./api";
+import { askQuestionStream, deleteDocument, uploadPdf } from "./api";
 import "./App.css";
 
 const SUGGESTIONS = [
@@ -95,29 +95,64 @@ function Chat({ doc, onReset }) {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const endRef = useRef(null);
+  const abortRef = useRef(null);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, loading]);
+
+  // Stop any answer still streaming when leaving this document
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  // Changes the last message (the answer being written)
+  const updateLast = (change) =>
+    setMessages((prev) => {
+      const last = prev[prev.length - 1];
+      return [...prev.slice(0, -1), { ...last, ...change(last) }];
+    });
 
   const send = async (text) => {
     const question = (text ?? input).trim();
     if (!question || loading) return;
 
     const history = messages
-      .filter((m) => !m.error)
+      .filter((m) => !m.error && m.content)
       .map(({ role, content }) => ({ role, content }));
 
-    setMessages((prev) => [...prev, { role: "user", content: question }]);
+    setMessages((prev) => [
+      ...prev,
+      { role: "user", content: question },
+      { role: "assistant", content: "", streaming: true },
+    ]);
     setInput("");
     setLoading(true);
 
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     try {
-      const { answer, sources } = await askQuestion(doc.documentId, question, history);
-      setMessages((prev) => [...prev, { role: "assistant", content: answer, sources }]);
+      await askQuestionStream(
+        doc.documentId,
+        question,
+        history,
+        {
+          onSources: (sources) => updateLast(() => ({ sources })),
+          onToken: (text) => updateLast((last) => ({ content: last.content + text })),
+        },
+        controller.signal
+      );
+      updateLast(() => ({ streaming: false }));
     } catch (err) {
-      setMessages((prev) => [...prev, { role: "assistant", content: err.message, error: true }]);
+      if (err.name === "AbortError") {
+        updateLast((last) => ({
+          streaming: false,
+          content: last.content ? `${last.content}\n\n*(stopped)*` : "*(stopped)*",
+        }));
+      } else {
+        updateLast(() => ({ streaming: false, content: err.message, error: true, sources: null }));
+      }
     } finally {
+      abortRef.current = null;
       setLoading(false);
     }
   };
@@ -150,25 +185,29 @@ function Chat({ doc, onReset }) {
           </div>
         )}
 
-        {messages.map((m, i) => (
-          <div key={i} className={`message ${m.role} ${m.error ? "error" : ""}`}>
-            {m.role === "assistant" ? (
-              <>
-                <ReactMarkdown>{m.content}</ReactMarkdown>
-                <Sources sources={m.sources} />
-              </>
-            ) : (
-              <p>{m.content}</p>
-            )}
-          </div>
-        ))}
-
-        {loading && (
-          <div className="message assistant typing">
-            <span />
-            <span />
-            <span />
-          </div>
+        {messages.map((m, i) =>
+          m.streaming && !m.content ? (
+            // Waiting for the first words of the answer
+            <div key={i} className="message assistant typing">
+              <span />
+              <span />
+              <span />
+            </div>
+          ) : (
+            <div
+              key={i}
+              className={`message ${m.role} ${m.error ? "error" : ""} ${m.streaming ? "streaming" : ""}`}
+            >
+              {m.role === "assistant" ? (
+                <>
+                  <ReactMarkdown>{m.content}</ReactMarkdown>
+                  {!m.streaming && <Sources sources={m.sources} />}
+                </>
+              ) : (
+                <p>{m.content}</p>
+              )}
+            </div>
+          )
         )}
         <div ref={endRef} />
       </div>
@@ -192,9 +231,15 @@ function Chat({ doc, onReset }) {
             }
           }}
         />
-        <button type="submit" disabled={loading || !input.trim()}>
-          Send
-        </button>
+        {loading ? (
+          <button type="button" className="stop" onClick={() => abortRef.current?.abort()}>
+            Stop
+          </button>
+        ) : (
+          <button type="submit" disabled={!input.trim()}>
+            Send
+          </button>
+        )}
       </form>
     </div>
   );
