@@ -8,15 +8,17 @@ The application uses **React.js** for the frontend, **Node.js & Express.js** for
 
 ## ⭐ Features
 
-- 📄 Upload and process PDF documents
-- 🔍 Extract and chunk text from uploaded PDFs
-- 🧠 Generate semantic embeddings using Google Gemini
-- 💾 Store document embeddings using LangChain `MemoryVectorStore`
-- 🔎 Retrieve relevant document chunks using semantic similarity search
-- 🤖 Generate context-aware answers using Google Gemini
-- 💬 Interactive React-based user interface
-- 🔗 REST API communication between frontend and backend
-- 🛡️ Reduces hallucinations by answering from retrieved PDF context
+- 📄 Drag-and-drop PDF upload with size and file-type checks
+- 🔍 Page-by-page text extraction with overlapping, word-safe chunking
+- 🧠 Fast batched embeddings using Google Gemini
+- 🔎 Semantic similarity search with LangChain `MemoryVectorStore`
+- 📑 Answers cite page numbers — click a source to see the exact passage
+- 💬 Chat interface with follow-up questions (recent history is sent as context)
+- 📝 Markdown-formatted answers and suggested starter questions
+- 👥 Each upload gets its own document ID, so multiple users don't overwrite each other
+- 🔒 PDFs are processed in memory and never stored on disk
+- 🛡️ Reduces hallucinations by answering only from retrieved PDF context
+- 🌙 Light and dark mode
 
 ---
 
@@ -32,7 +34,9 @@ The application uses **React.js** for the frontend, **Node.js & Express.js** for
 | Vector Store | LangChain MemoryVectorStore |
 | PDF Processing | pdf-parse |
 | API Architecture | REST APIs |
-| File Upload | Multer |
+| File Upload | Multer (in-memory) |
+| Markdown | react-markdown |
+| Testing | Node.js test runner |
 
 ---
 
@@ -79,20 +83,22 @@ AI-PDF-Chat-Assistant/
 │   ├── services/
 │   │   ├── pdfService.js
 │   │   ├── embeddingService.js
-│   │   └── geminiService.js
+│   │   ├── geminiService.js
+│   │   └── documentStore.js
 │   ├── utils/
 │   │   └── chunkText.js
-│   ├── uploads/
+│   ├── tests/
 │   ├── app.js
+│   ├── config.js
 │   ├── package.json
-│   └── .env
+│   └── .env.example
 │
 ├── frontend/
 │   ├── public/
 │   ├── src/
 │   │   ├── App.jsx
 │   │   ├── App.css
-│   │   ├── index.css
+│   │   ├── api.js
 │   │   └── main.jsx
 │   ├── package.json
 │   └── vite.config.js
@@ -130,12 +136,18 @@ npm install
 
 ## 🔐 Environment Variables
 
-Create a `.env` file inside the `backend` directory:
+Copy the example file inside the `backend` directory and add your key:
+
+```bash
+cd backend
+cp .env.example .env
+```
 
 ```env
-PORT=3000
 GEMINI_API_KEY=your_google_gemini_api_key
 ```
+
+Other optional settings (port, models, chunk size, upload limit and more) are listed in `.env.example` and the [backend README](backend/README.md).
 
 You can obtain a Gemini API key from Google AI Studio.
 
@@ -151,7 +163,7 @@ Open a terminal:
 
 ```bash
 cd backend
-node app.js
+npm run dev
 ```
 
 Backend runs on:
@@ -199,7 +211,19 @@ Form field:
 pdf
 ```
 
-The backend extracts the PDF text, creates chunks, generates embeddings, and stores them in the vector store.
+The backend extracts the text page by page, creates chunks, generates embeddings, and stores them in a vector store for this document.
+
+Response:
+
+```json
+{
+  "message": "PDF processed and indexed.",
+  "documentId": "3f6c2a1e-...",
+  "fileName": "report.pdf",
+  "pageCount": 12,
+  "chunkCount": 40
+}
+```
 
 ### Ask Question
 
@@ -211,26 +235,61 @@ Request body:
 
 ```json
 {
-  "question": "What is the main objective of this document?"
+  "documentId": "3f6c2a1e-...",
+  "question": "What is the main objective of this document?",
+  "history": [
+    { "role": "user", "content": "Who wrote this report?" },
+    { "role": "assistant", "content": "It was written by ..." }
+  ]
 }
 ```
 
-The system retrieves relevant document chunks and uses them as context for generating the answer.
+`history` is optional and lets the assistant understand follow-up questions.
+
+Response:
+
+```json
+{
+  "answer": "The main objective is ... (p. 2)",
+  "sources": [{ "page": 2, "text": "...", "score": 0.83 }]
+}
+```
+
+### Remove a Document
+
+```http
+DELETE /api/chat/:documentId
+```
+
+### Health Check
+
+```http
+GET /api/health
+```
+
+---
+
+## 🧪 Tests
+
+```bash
+cd backend
+npm test
+```
 
 ---
 
 ## 🔄 RAG Workflow
 
 1. User uploads a PDF.
-2. `pdf-parse` extracts text from the document.
-3. Extracted text is divided into smaller chunks.
-4. Gemini generates embeddings for the chunks.
-5. LangChain stores the embeddings in `MemoryVectorStore`.
+2. `pdf-parse` extracts text from each page.
+3. Each page's text is divided into overlapping chunks tagged with the page number.
+4. Gemini generates embeddings for the chunks in batches.
+5. LangChain stores the embeddings in a `MemoryVectorStore` for that document.
 6. The user's question is converted into an embedding.
 7. Semantic similarity search retrieves the most relevant chunks.
-8. Retrieved context and the question are sent to Gemini.
-9. Gemini generates a context-aware response.
-10. The answer is displayed on the React frontend.
+8. Retrieved context, recent chat history and the question are sent to Gemini.
+9. Gemini generates a context-aware response that cites page numbers.
+10. The answer and its sources are displayed on the React frontend.
 
 ---
 
@@ -247,11 +306,10 @@ The system retrieves relevant document chunks and uses them as context for gener
 
 ## 🔮 Future Improvements
 
-- Support multiple PDF documents
+- Ask questions across multiple PDFs at once
 - Add persistent vector database storage
-- Add chat history
-- Improve document retrieval and chunking
-- Add source/page citations in answers
+- Stream answers word by word
+- OCR support for scanned PDFs
 - Add user authentication
 - Deploy frontend and backend to cloud platforms
 

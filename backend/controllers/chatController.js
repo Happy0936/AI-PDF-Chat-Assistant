@@ -1,54 +1,98 @@
-// Import services for PDF parsing, embedding, and Gemini-based Q&A
 const pdfService = require("../services/pdfService");
 const embeddingService = require("../services/embeddingService");
 const geminiService = require("../services/geminiService");
+const documentStore = require("../services/documentStore");
 
-// This will hold the in-memory vector store for the uploaded PDF
-let memoryVectorStore = null;
+const MAX_QUESTION_LENGTH = 2000;
 
 /**
- * Handle PDF upload, parse it into chunks, and create an embedding-based vector store
- * @route POST /upload
+ * POST /api/chat/upload
+ * Parses the PDF, embeds its chunks and returns a documentId to ask questions with.
  */
-exports.uploadPDF = async (req, res) => {
+exports.uploadPDF = async (req, res, next) => {
   try {
-    const pdfPath = req.file.path; // Path to the uploaded PDF file
+    if (!req.file) {
+      return res.status(400).json({ error: "Please upload a PDF file in the 'pdf' field." });
+    }
 
-    // Parse the PDF and split its content into smaller chunks
-    const textChunks = await pdfService.parseAndChunk(pdfPath);
+    const { pageCount, chunks } = await pdfService.parseAndChunk(req.file.buffer);
 
-    // Create an in-memory vector store from the text chunks
-    memoryVectorStore = await embeddingService.createStore(textChunks);
-    res.json({ message: "PDF processed and indexed." });
+    if (chunks.length === 0) {
+      return res.status(422).json({
+        error:
+          "No text could be extracted from this PDF. It may be a scanned image — try a text-based PDF.",
+      });
+    }
+
+    const store = await embeddingService.createStore(chunks);
+    const documentId = documentStore.add({
+      store,
+      fileName: req.file.originalname,
+      pageCount,
+    });
+
+    console.log(`Indexed "${req.file.originalname}": ${pageCount} pages, ${chunks.length} chunks`);
+
+    res.json({
+      message: "PDF processed and indexed.",
+      documentId,
+      fileName: req.file.originalname,
+      pageCount,
+      chunkCount: chunks.length,
+    });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    next(err);
   }
 };
 
 /**
- * Handle a user's question by retrieving context from the vector store
- * and using the Gemini model to generate an answer
- * @route POST /ask
+ * POST /api/chat/ask
+ * Body: { documentId, question, history? }
  */
-exports.askQuestion = async (req, res) => {
+exports.askQuestion = async (req, res, next) => {
   try {
-    const { question } = req.body;
+    const { documentId, question, history } = req.body || {};
 
-    // If no PDF has been uploaded yet, return an error
-    if (!memoryVectorStore) {
-      return res.status(400).json({ error: "No PDF uploaded yet." });
+    if (typeof question !== "string" || !question.trim()) {
+      return res.status(400).json({ error: "Please provide a question." });
+    }
+    if (question.length > MAX_QUESTION_LENGTH) {
+      return res
+        .status(400)
+        .json({ error: `Questions must be under ${MAX_QUESTION_LENGTH} characters.` });
     }
 
-    // Perform a similarity search to find relevant content from the PDF
-    const context = await embeddingService.queryStore(
-      memoryVectorStore,
-      question
-    );
+    const doc = documentStore.get(documentId);
+    if (!doc) {
+      return res
+        .status(404)
+        .json({ error: "Document not found or expired. Please upload the PDF again." });
+    }
 
-    // Ask the Gemini model using the retrieved context and the question
-    const answer = await geminiService.askGemini(context, question);
-    res.json({ answer });
+    // Keep only well-formed history entries
+    const safeHistory = Array.isArray(history)
+      ? history.filter(
+          (m) =>
+            m &&
+            (m.role === "user" || m.role === "assistant") &&
+            typeof m.content === "string"
+        )
+      : [];
+
+    const sources = await embeddingService.queryStore(doc.store, question.trim());
+    const answer = await geminiService.askGemini(sources, question.trim(), safeHistory);
+
+    res.json({ answer, sources });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    next(err);
   }
+};
+
+/**
+ * DELETE /api/chat/:documentId
+ * Removes a document from memory.
+ */
+exports.deleteDocument = (req, res) => {
+  documentStore.remove(req.params.documentId);
+  res.json({ message: "Document removed." });
 };

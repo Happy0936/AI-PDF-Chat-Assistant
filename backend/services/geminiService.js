@@ -1,48 +1,54 @@
-// Import Google GenAI SDK
 const { GoogleGenAI } = require("@google/genai");
+const config = require("../config");
 
-// Initialize Gemini using API key from .env
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-});
+const ai = new GoogleGenAI({ apiKey: config.geminiApiKey });
+
+// Only the most recent turns are sent, to keep prompts small
+const MAX_HISTORY_TURNS = 6;
 
 /**
- * Generate an answer using retrieved PDF context
- * @param {string} context - Relevant text retrieved from the uploaded PDF
- * @param {string} question - User's question
- * @returns {Promise<string>} - Gemini generated answer
+ * Builds the prompt from retrieved sources, recent chat history and the question.
  */
-exports.askGemini = async (context, question) => {
-  try {
-    const prompt = `
-You are an AI PDF assistant.
+const buildPrompt = (sources, question, history = []) => {
+  const context = sources
+    .map((s, i) => `[Source ${i + 1} | Page ${s.page}]\n${s.text}`)
+    .join("\n\n");
 
-Answer the user's question using ONLY the information provided
-in the retrieved context from the uploaded PDF.
+  const conversation = history
+    .slice(-MAX_HISTORY_TURNS)
+    .map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content}`)
+    .join("\n");
+
+  return `You are an AI PDF assistant. Answer the user's question using ONLY the
+information in the context below, which was retrieved from the uploaded PDF.
 
 Context:
 ${context}
-
+${conversation ? `\nEarlier conversation (for resolving follow-up questions):\n${conversation}\n` : ""}
 Question:
 ${question}
 
 Instructions:
-- Give a clear and concise answer.
-- Use only information available in the context.
-- Do not invent information.
-- If the answer cannot be found in the provided context, say:
-  "The requested information is not available in the uploaded document."
-`;
-
-    const response = await ai.models.generateContent({
-      model: "gemini-3.7-flash",
-      contents: prompt,
-    });
-
-    return response.text;
-
-  } catch (error) {
-    console.error("Gemini API Error:", error);
-    throw error;
-  }
+- Give a clear and concise answer. Use Markdown (lists, bold) when it helps.
+- Use only information available in the context. Do not invent information.
+- Mention the page numbers you used, for example "(p. 3)".
+- If the answer cannot be found in the context, say:
+  "The requested information is not available in the uploaded document."`;
 };
+
+/**
+ * Generates an answer with Gemini from retrieved PDF sources.
+ * @param {{ text: string, page: number }[]} sources
+ * @param {string} question
+ * @param {{ role: "user"|"assistant", content: string }[]} [history]
+ * @returns {Promise<string>}
+ */
+exports.askGemini = async (sources, question, history) => {
+  const response = await ai.models.generateContent({
+    model: config.chatModel,
+    contents: buildPrompt(sources, question, history),
+  });
+  return response.text;
+};
+
+exports.buildPrompt = buildPrompt;

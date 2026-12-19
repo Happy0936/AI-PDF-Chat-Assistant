@@ -1,16 +1,25 @@
-# React + Vite
+# Frontend — AI PDF Chat Assistant
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React + Vite chat interface for uploading a PDF and asking questions about it.
 
-Currently, two official plugins are available:
+See the [main README](../README.md) for the full project overview.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Setup
 
-## React Compiler
+```bash
+npm install
+npm run dev
+```
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Open http://localhost:5173. During development, requests to `/api` are forwarded to the backend at `http://localhost:3000` (see `vite.config.js`), so start the backend first.
 
-## Expanding the ESLint configuration
+## Deploying
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+Build with `npm run build`. If the backend is hosted on a different domain, set its URL before building:
+
+```env
+# frontend/.env
+VITE_API_URL=https://your-backend.example.com
+```
+
+and add the frontend's address to the backend's `CORS_ORIGIN`.

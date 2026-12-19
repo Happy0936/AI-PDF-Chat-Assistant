@@ -1,127 +1,222 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import { askQuestion, deleteDocument, uploadPdf } from "./api";
 import "./App.css";
 
-function App() {
-  const [file, setFile] = useState(null);
-  const [question, setQuestion] = useState("");
-  const [answer, setAnswer] = useState("");
-  const [uploadStatus, setUploadStatus] = useState("");
-  const [loading, setLoading] = useState(false);
+const SUGGESTIONS = [
+  "Summarize this document in 5 bullet points.",
+  "What is the main objective of this document?",
+  "List the key terms and their meanings.",
+];
 
-  const uploadPDF = async () => {
-    if (!file) {
-      setUploadStatus("Please select a PDF first.");
+function UploadPanel({ onUploaded }) {
+  const [dragging, setDragging] = useState(false);
+  const [status, setStatus] = useState({ type: "", text: "" });
+  const [uploading, setUploading] = useState(false);
+  const inputRef = useRef(null);
+
+  const handleFile = async (file) => {
+    if (!file) return;
+    if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
+      setStatus({ type: "error", text: "Please choose a PDF file." });
       return;
     }
-
-    const formData = new FormData();
-    formData.append("pdf", file);
-
+    setUploading(true);
+    setStatus({ type: "info", text: `Reading and indexing "${file.name}"…` });
     try {
-      setUploadStatus("Uploading and processing PDF...");
-
-      const response = await fetch(
-        "http://localhost:3000/api/chat/upload",
-        {
-          method: "POST",
-          body: formData,
-        }
-      );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || "Upload failed");
-      }
-
-      setUploadStatus("✓ PDF uploaded and processed successfully!");
-    } catch (error) {
-      setUploadStatus("Error: " + error.message);
+      const doc = await uploadPdf(file);
+      onUploaded(doc);
+    } catch (err) {
+      setStatus({ type: "error", text: err.message });
+    } finally {
+      setUploading(false);
     }
   };
 
-  const askQuestion = async () => {
-    if (!question.trim()) return;
+  return (
+    <div className="upload-wrap">
+      <div
+        className={`dropzone ${dragging ? "dragging" : ""} ${uploading ? "busy" : ""}`}
+        onClick={() => !uploading && inputRef.current?.click()}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragging(false);
+          if (!uploading) handleFile(e.dataTransfer.files[0]);
+        }}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => e.key === "Enter" && inputRef.current?.click()}
+      >
+        <input
+          ref={inputRef}
+          type="file"
+          accept="application/pdf"
+          hidden
+          onChange={(e) => handleFile(e.target.files[0])}
+        />
+        {uploading ? <div className="spinner" /> : <div className="drop-icon">📄</div>}
+        <p className="drop-title">
+          {uploading ? "Processing your PDF…" : "Drop a PDF here or click to browse"}
+        </p>
+        <p className="drop-hint">Text-based PDFs work best · max 20 MB</p>
+      </div>
+      {status.text && <p className={`status ${status.type}`}>{status.text}</p>}
+    </div>
+  );
+}
+
+function Sources({ sources }) {
+  const [open, setOpen] = useState(null);
+  if (!sources?.length) return null;
+  return (
+    <div className="sources">
+      <span className="sources-label">Sources:</span>
+      {sources.map((s, i) => (
+        <button
+          key={i}
+          className={`source-chip ${open === i ? "active" : ""}`}
+          onClick={() => setOpen(open === i ? null : i)}
+        >
+          Page {s.page}
+        </button>
+      ))}
+      {open !== null && <blockquote className="source-text">{sources[open].text}</blockquote>}
+    </div>
+  );
+}
+
+function Chat({ doc, onReset }) {
+  const [messages, setMessages] = useState([]);
+  const [input, setInput] = useState("");
+  const [loading, setLoading] = useState(false);
+  const endRef = useRef(null);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, loading]);
+
+  const send = async (text) => {
+    const question = (text ?? input).trim();
+    if (!question || loading) return;
+
+    const history = messages
+      .filter((m) => !m.error)
+      .map(({ role, content }) => ({ role, content }));
+
+    setMessages((prev) => [...prev, { role: "user", content: question }]);
+    setInput("");
+    setLoading(true);
 
     try {
-      setLoading(true);
-      setAnswer("");
-
-      const response = await fetch(
-        "http://localhost:3000/api/chat/ask",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ question }),
-        }
-      );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || "Unable to get answer");
-      }
-
-      setAnswer(data.answer);
-    } catch (error) {
-      setAnswer("Error: " + error.message);
+      const { answer, sources } = await askQuestion(doc.documentId, question, history);
+      setMessages((prev) => [...prev, { role: "assistant", content: answer, sources }]);
+    } catch (err) {
+      setMessages((prev) => [...prev, { role: "assistant", content: err.message, error: true }]);
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="app">
-      <div className="container">
-        <h1>AI PDF Chat Assistant</h1>
-
-        <p className="subtitle">
-          Upload a PDF and ask questions about your document.
-        </p>
-
-        <div className="card">
-          <h2>Upload Document</h2>
-
-          <input
-            type="file"
-            accept="application/pdf"
-            onChange={(e) => setFile(e.target.files[0])}
-          />
-
-          {file && <p className="file-name">📄 {file.name}</p>}
-
-          <button onClick={uploadPDF}>
-            Upload PDF
-          </button>
-
-          {uploadStatus && (
-            <p className="status">{uploadStatus}</p>
-          )}
+    <div className="chat">
+      <div className="doc-bar">
+        <div>
+          <strong>📄 {doc.fileName}</strong>
+          <span className="doc-meta">
+            {doc.pageCount} pages · {doc.chunkCount} chunks indexed
+          </span>
         </div>
+        <button className="ghost" onClick={onReset}>
+          New PDF
+        </button>
+      </div>
 
-        <div className="card">
-          <h2>Ask your PDF</h2>
-
-          <textarea
-            placeholder="Ask a question about your document..."
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-          />
-
-          <button onClick={askQuestion} disabled={loading}>
-            {loading ? "Generating Answer..." : "Ask AI"}
-          </button>
-        </div>
-
-        {answer && (
-          <div className="card answer-card">
-            <h2>AI Answer</h2>
-            <p>{answer}</p>
+      <div className="messages">
+        {messages.length === 0 && (
+          <div className="empty">
+            <p>Ask anything about your document. Try:</p>
+            <div className="suggestions">
+              {SUGGESTIONS.map((s) => (
+                <button key={s} className="suggestion" onClick={() => send(s)}>
+                  {s}
+                </button>
+              ))}
+            </div>
           </div>
         )}
+
+        {messages.map((m, i) => (
+          <div key={i} className={`message ${m.role} ${m.error ? "error" : ""}`}>
+            {m.role === "assistant" ? (
+              <>
+                <ReactMarkdown>{m.content}</ReactMarkdown>
+                <Sources sources={m.sources} />
+              </>
+            ) : (
+              <p>{m.content}</p>
+            )}
+          </div>
+        ))}
+
+        {loading && (
+          <div className="message assistant typing">
+            <span />
+            <span />
+            <span />
+          </div>
+        )}
+        <div ref={endRef} />
       </div>
+
+      <form
+        className="composer"
+        onSubmit={(e) => {
+          e.preventDefault();
+          send();
+        }}
+      >
+        <textarea
+          rows={1}
+          placeholder="Ask a question about your document…"
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              send();
+            }
+          }}
+        />
+        <button type="submit" disabled={loading || !input.trim()}>
+          Send
+        </button>
+      </form>
+    </div>
+  );
+}
+
+function App() {
+  const [doc, setDoc] = useState(null);
+
+  const reset = () => {
+    if (doc) deleteDocument(doc.documentId);
+    setDoc(null);
+  };
+
+  return (
+    <div className="app">
+      <header>
+        <h1>AI PDF Chat Assistant</h1>
+        <p className="subtitle">Upload a PDF and chat with it. Answers cite the pages they come from.</p>
+      </header>
+      <main className="card">
+        {doc ? <Chat key={doc.documentId} doc={doc} onReset={reset} /> : <UploadPanel onUploaded={setDoc} />}
+      </main>
     </div>
   );
 }

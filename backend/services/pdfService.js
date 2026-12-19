@@ -1,22 +1,43 @@
-// Import required modules
-const fs = require("fs");
 const pdfParse = require("pdf-parse");
 const { chunkText } = require("../utils/chunkText");
+const config = require("../config");
 
 /**
- * Reads a PDF file from the given path, extracts text content,
- * and splits the text into smaller chunks for embedding.
- * @param {string} pdfPath - The file path of the uploaded PDF
- * @returns {Promise<string[]>} - An array of text chunks from the PDF
+ * Extracts text from a PDF page by page, so every chunk knows which page it
+ * came from. This lets answers cite page numbers.
+ *
+ * @param {Buffer} buffer - The PDF file contents
+ * @returns {Promise<{ pageCount: number, chunks: { text: string, page: number }[] }>}
  */
-exports.parseAndChunk = async (pdfPath) => {
-  // Read the PDF file into a buffer
-  const dataBuffer = fs.readFileSync(pdfPath);
+exports.parseAndChunk = async (buffer) => {
+  const pages = [];
 
-  // Extract text content from the PDF using pdf-parse
-  const pdfData = await pdfParse(dataBuffer);
+  // pdf-parse calls pagerender once per page; we collect each page's text
+  const pagerender = async (pageData) => {
+    const content = await pageData.getTextContent({ normalizeWhitespace: true });
+    let lastY;
+    let text = "";
+    for (const item of content.items) {
+      // A change in vertical position means a new line
+      if (lastY !== undefined && lastY !== item.transform[5]) text += "\n";
+      text += item.str;
+      lastY = item.transform[5];
+    }
+    pages[pageData.pageIndex] = text;
+    return text;
+  };
 
-  // Split the full text into smaller chunks for processing (e.g., for embeddings)
-  const chunks = chunkText(pdfData.text);
-  return chunks;
+  const pdfData = await pdfParse(buffer, { pagerender });
+
+  const chunks = [];
+  pages.forEach((pageText, i) => {
+    for (const text of chunkText(pageText || "", {
+      size: config.chunkSize,
+      overlap: config.chunkOverlap,
+    })) {
+      chunks.push({ text, page: i + 1 });
+    }
+  });
+
+  return { pageCount: pdfData.numpages, chunks };
 };
