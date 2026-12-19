@@ -13,6 +13,7 @@ The application uses **React.js** for the frontend, **Node.js & Express.js** for
 - 🧠 Fast batched embeddings using Google Gemini
 - 🔎 Semantic similarity search with LangChain `MemoryVectorStore`
 - 📑 Answers cite page numbers — click a source to see the exact passage
+- ⚡ Answers stream in word by word, with a Stop button
 - 💬 Chat interface with follow-up questions (recent history is sent as context)
 - 📝 Markdown-formatted answers and suggested starter questions
 - 👥 Each upload gets its own document ID, so multiple users don't overwrite each other
@@ -103,6 +104,7 @@ AI-PDF-Chat-Assistant/
 │   ├── package.json
 │   └── vite.config.js
 │
+├── render.yaml
 ├── .gitignore
 └── README.md
 ```
@@ -255,6 +257,23 @@ Response:
 }
 ```
 
+### Ask Question (Streaming)
+
+```http
+POST /api/chat/ask/stream
+```
+
+Same request body as `/ask`. The answer is streamed as newline-delimited JSON, one event per line:
+
+```text
+{"type":"sources","sources":[{"page":2,"text":"...","score":0.83}]}
+{"type":"token","text":"The main "}
+{"type":"token","text":"objective is ..."}
+{"type":"done"}
+```
+
+The frontend uses this endpoint so answers appear as they are written.
+
 ### Remove a Document
 
 ```http
@@ -275,6 +294,38 @@ GET /api/health
 cd backend
 npm test
 ```
+
+---
+
+## ☁️ Deployment
+
+The backend keeps uploaded documents in memory, so it needs an always-running server (not serverless functions). A simple free setup:
+
+| Part | Platform |
+|---|---|
+| Backend (Express API) | [Render](https://render.com) |
+| Frontend (React) | [Vercel](https://vercel.com) |
+
+### 1. Backend on Render
+
+This repository includes a `render.yaml` blueprint.
+
+1. On Render, choose **New → Blueprint** and select this repository.
+2. Enter your `GEMINI_API_KEY` when asked. Leave `CORS_ORIGIN` for now if you don't have the frontend URL yet.
+3. After deploying, copy the backend URL, e.g. `https://ai-pdf-chat-backend.onrender.com`, and open `/api/health` on it to check it says `{"status":"ok"}`.
+
+### 2. Frontend on Vercel
+
+1. On Vercel, choose **Add New → Project** and import this repository.
+2. Set **Root Directory** to `frontend` (Vercel detects Vite automatically).
+3. Add an environment variable `VITE_API_URL` with your Render backend URL.
+4. Deploy and copy the frontend URL.
+
+### 3. Connect them
+
+Back on Render, set `CORS_ORIGIN` to your Vercel URL (e.g. `https://ai-pdf-chat.vercel.app`) and save. The service redeploys automatically.
+
+> ℹ️ On Render's free plan the backend sleeps after about 15 minutes without traffic. The first request after that takes around a minute, and uploaded PDFs need to be uploaded again. A paid plan keeps it always on.
 
 ---
 
@@ -308,7 +359,6 @@ npm test
 
 - Ask questions across multiple PDFs at once
 - Add persistent vector database storage
-- Stream answers word by word
 - OCR support for scanned PDFs
 - Add user authentication
 - Deploy frontend and backend to cloud platforms
