@@ -1,143 +1,54 @@
-# 📄 PDF Chat Assistant using Node.js + LangChain + Google Gemini
+# Backend — AI PDF Chat Assistant
 
-**Chat with your PDFs using AI!** This open-source project lets you upload any PDF file and ask natural language questions about its content using **Google Gemini LLM**, **LangChain**, and **Node.js**.
+Node.js + Express API that indexes uploaded PDFs with Gemini embeddings and answers questions about them with Gemini (RAG).
 
-> Ideal for document analysis, contract review, resume Q&A, and building AI-powered document search systems.
+See the [main README](../README.md) for the full project overview.
 
----
-
-## ⭐ Features
-
-- Upload PDF files and parse content.
-- Chunk and embed text using **Gemini Embeddings**.
-- Store embeddings in-memory using LangChain’s `MemoryVectorStore`.
-- Perform similarity search on user questions.
-- Query **Google Gemini** to generate accurate contextual responses.
-
-
-## 🚀 **Powered by**: 
-
-`Google Gemini`, `LangChain`, `FAISS`, `Express.js`, and `pdf-parse`
-
-## 📚 **Keywords**: 
-
-`PDF Chat Assistant`, `LangChain Node.js`, `Gemini LLM`, `Document Q&A`, `RAG`, `AI Chatbot`, `PDF Parser`, `Semantic Search`
-
----
-
-## 🧰 Tech Stack
-
-| Component       | Technology                  |
-|----------------|-----------------------------|
-| Backend         | Node.js (Express)           |
-| AI/LLM API      | Google Gemini (via LangChain)|
-| PDF Parsing     | `pdf-parse`                 |
-| Embedding Store | LangChain Memory Vector DB  |
-| Chunking        | Manual with configurable size |
-
----
-
-## 🛠️ Installation
+## Setup
 
 ```bash
-git clone https://github.com/your-username/pdf-chat-gemini.git
-cd pdf-chat-gemini
 npm install
-
+cp .env.example .env   # then add your GEMINI_API_KEY
+npm run dev            # restarts on file changes
+# or
+npm start
 ```
 
-## 🔐 Environment Variables
+Run the tests:
 
-Create a .env file in the root:
-
-```
-PORT=3000
-GEMINI_API_KEY=your_google_gemini_api_key
+```bash
+npm test
 ```
 
-##### ✅ You need access to Google AI Studio or Vertex AI to get your Gemini API key.
+## Configuration
 
-## 📦 Run the Project
+All settings live in `.env` (see `.env.example`). Only `GEMINI_API_KEY` is required.
 
-```
-node app.js
-```
+| Variable | Default | Purpose |
+|---|---|---|
+| `GEMINI_API_KEY` | — | Google Gemini API key |
+| `PORT` | `3000` | Server port |
+| `CORS_ORIGIN` | `http://localhost:5173` | Allowed frontend origin(s), comma-separated |
+| `GEMINI_CHAT_MODEL` | `gemini-3.7-flash` | Model that writes answers |
+| `GEMINI_EMBEDDING_MODEL` | `gemini-embedding-001` | Model that creates embeddings |
+| `MAX_FILE_SIZE_MB` | `20` | Largest PDF accepted |
+| `CHUNK_SIZE` / `CHUNK_OVERLAP` | `1000` / `200` | Chunk length and overlap, in characters |
+| `TOP_K` | `4` | Chunks retrieved per question |
+| `DOCUMENT_TTL_MINUTES` | `60` | Unused documents are removed from memory after this |
 
-## 📬 API Endpoints
+## Structure
 
-### 1. Upload PDF
-
-```
-POST /api/chat/upload
-Content-Type: multipart/form-data
-Form field: pdf (upload a .pdf file)
-```
-
-- Parses PDF
-- Extracts text
-- Chunks and embeds it into memory
-
-### 2. Ask a Question
-
-```
-POST /api/chat/ask
-Content-Type: application/json
-
-{
-  "question": "What is this PDF about?"
-}
-```
-
-- Returns answer based on the most relevant chunks from the uploaded PDF
-
-#
-
-## 📁 Project Structure
-
-```
-pdf-chat-assistant/
-├── app.js
-├── .env
-├── controllers/
-│   └── chatController.js
-├── routes/
-│   └── chatRoutes.js
+```text
+backend/
+├── app.js                     # Express app, CORS, error handling
+├── config.js                  # Reads settings from .env
+├── routes/chatRoutes.js       # Upload (multer, in-memory) and ask routes
+├── controllers/chatController.js
 ├── services/
-│   ├── pdfService.js
-│   ├── embeddingService.js
-│   └── geminiService.js
-├── utils/
-│   └── chunkText.js
-├── uploads/
-└── vector-store/
+│   ├── pdfService.js          # Page-by-page text extraction + chunking
+│   ├── embeddingService.js    # Batched Gemini embeddings + vector search
+│   ├── geminiService.js       # Prompt building and answer generation
+│   └── documentStore.js       # One vector store per uploaded document
+├── utils/chunkText.js         # Overlapping, word-safe text chunking
+└── tests/
 ```
-
-##  🧠 How It Works
-
-- Upload: PDF gets parsed and split into chunks.
-- Embed: Each chunk is turned into a vector using Gemini Embeddings.
-- Store: Vectors are stored in a temporary in-memory vector store.
-- Query: User asks a question → similar chunks are retrieved.
-- Answer: Gemini responds using those chunks as context.
-
-## 🧪 Example Usage
-
-Use Postman or Insomnia to:
-
-1. Upload a PDF to `/api/chat/upload`
-
-2. Then POST to `/api/chat/ask` with your question
-
-## Demo Link
-
-[Demo](https://jam.dev/c/b569bc2b-6417-49ad-87ce-5672bbc63a22)
-
-## 📄 License
-MIT License
-
-## 🙌 Acknowledgements
-LangChain
-
-Google Generative AI (Gemini)
-
-pdf-parse
