@@ -1,21 +1,33 @@
-// Import required modules
 const express = require("express");
-const router = express.Router();
 const multer = require("multer");
-
-// Configure Multer to store uploaded files in the "uploads/" directory
-const upload = multer({ dest: "uploads/" });
-
-// Import chat controller functions
+const config = require("../config");
 const chatController = require("../controllers/chatController");
 
-// Route to handle PDF file upload
-// Expects a file field named "pdf" in multipart/form-data
+const router = express.Router();
+
+// Keep uploads in memory: the PDF is parsed right away and never written to disk,
+// so uploaded documents can't pile up or be exposed by the server.
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: config.maxFileSizeMb * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    const isPdf =
+      file.mimetype === "application/pdf" || file.originalname.toLowerCase().endsWith(".pdf");
+    if (!isPdf) {
+      const err = new Error("Only PDF files are allowed.");
+      err.status = 400;
+      return cb(err);
+    }
+    cb(null, true);
+  },
+});
+
+// multipart/form-data with a "pdf" file field
 router.post("/upload", upload.single("pdf"), chatController.uploadPDF);
 
-// Route to handle user's question input
-// Expects a JSON body with a "question" field
+// JSON: { documentId, question, history? }
 router.post("/ask", chatController.askQuestion);
 
-// Export the router to be used in the main Express app
+router.delete("/:documentId", chatController.deleteDocument);
+
 module.exports = router;

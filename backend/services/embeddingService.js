@@ -1,84 +1,67 @@
 const { GoogleGenAI } = require("@google/genai");
 const { MemoryVectorStore } = require("langchain/vectorstores/memory");
 const { Document } = require("langchain/document");
+const config = require("../config");
 
-// Initialize Google GenAI
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-});
+const ai = new GoogleGenAI({ apiKey: config.geminiApiKey });
 
-// Custom Gemini Embeddings for LangChain
+// The Gemini API accepts up to 100 texts per embedding request
+const BATCH_SIZE = 100;
+
+/**
+ * LangChain-compatible embeddings class backed by Gemini.
+ * Documents are embedded in batches (much faster than one request per chunk),
+ * and the task type tells Gemini whether a text is a document or a search query.
+ */
 class GeminiEmbeddings {
   async embedDocuments(texts) {
-    const embeddings = [];
-
-    for (const text of texts) {
+    const vectors = [];
+    for (let i = 0; i < texts.length; i += BATCH_SIZE) {
+      const batch = texts.slice(i, i + BATCH_SIZE);
       const response = await ai.models.embedContent({
-        model: "gemini-embedding-001",
-        contents: text,
+        model: config.embeddingModel,
+        contents: batch,
+        config: { taskType: "RETRIEVAL_DOCUMENT" },
       });
-
-      embeddings.push(response.embeddings[0].values);
+      vectors.push(...response.embeddings.map((e) => e.values));
     }
-
-    return embeddings;
+    return vectors;
   }
 
   async embedQuery(text) {
     const response = await ai.models.embedContent({
-      model: "gemini-embedding-001",
+      model: config.embeddingModel,
       contents: text,
+      config: { taskType: "RETRIEVAL_QUERY" },
     });
-
     return response.embeddings[0].values;
   }
 }
 
 /**
- * Create vector store from PDF text chunks
+ * Builds an in-memory vector store from page-tagged chunks.
+ * @param {{ text: string, page: number }[]} chunks
  */
-exports.createStore = async (texts) => {
-  console.log("\n========== PDF PROCESSING ==========");
-  console.log("Total chunks created:", texts.length);
-
-  const docs = texts.map(
-    (text) =>
+exports.createStore = async (chunks) => {
+  const docs = chunks.map(
+    (chunk, i) =>
       new Document({
-        pageContent: text,
+        pageContent: chunk.text,
+        metadata: { page: chunk.page, chunkIndex: i },
       })
   );
-
-  const embeddings = new GeminiEmbeddings();
-
-  const store = await MemoryVectorStore.fromDocuments(
-    docs,
-    embeddings
-  );
-
-  console.log("Vector store created successfully.");
-
-  return store;
+  return MemoryVectorStore.fromDocuments(docs, new GeminiEmbeddings());
 };
 
 /**
- * Retrieve top 3 most relevant chunks
+ * Returns the most relevant chunks for a query, with their page numbers
+ * and similarity scores.
  */
-exports.queryStore = async (store, query) => {
-  console.log("\n========== USER QUESTION ==========");
-  console.log(query);
-
-  const results = await store.similaritySearch(query, 3);
-
-  console.log("\n========== RETRIEVED CHUNKS ==========");
-
-  results.forEach((doc, index) => {
-    console.log(`\n--- Chunk ${index + 1} ---`);
-    console.log(doc.pageContent);
-  });
-
-  console.log("\n======================================");
-
-  return results
-    .map((doc) => doc.pageContent)
-    .join("\n\n");
+exports.queryStore = async (store, query, k = config.topK) => {
+  const results = await store.similaritySearchWithScore(query, k);
+  return results.map(([doc, score]) => ({
+    text: doc.pageContent,
+    page: doc.metadata.page,
+    score: Number(score.toFixed(3)),
+  }));
 };

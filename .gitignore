@@ -24,3 +24,5 @@ dist/
 .DS_Store
 Thumbs.db
 .vscode/
+# Keep the example env file
+!.env.example

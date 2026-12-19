@@ -1,24 +1,26 @@
 {
   "name": "pdf-chat-assistant",
   "version": "1.0.0",
-  "main": "index.js",
+  "main": "app.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "node app.js",
+    "dev": "node --watch app.js",
+    "test": "node --test"
   },
   "keywords": [],
-  "author": "",
+  "author": "Happy Kumari",
   "license": "ISC",
-  "description": "",
+  "description": "Backend for AI PDF Chat Assistant: PDF upload, Gemini embeddings and RAG question answering",
   "dependencies": {
     "@google/genai": "^2.23.0",
-    "@langchain/google-genai": "^0.2.16",
     "cors": "^2.8.6",
     "dotenv": "^17.2.1",
     "express": "^5.1.0",
-    "faiss-node": "^0.5.1",
-    "google-auth-library": "^10.2.0",
     "langchain": "^0.3.30",
     "multer": "^2.0.2",
     "pdf-parse": "^1.1.1"
+  },
+  "engines": {
+    "node": ">=18"
   }
 }
