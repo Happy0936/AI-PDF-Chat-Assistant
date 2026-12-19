@@ -51,4 +51,18 @@ exports.askGemini = async (sources, question, history) => {
   return response.text;
 };
 
+/**
+ * Same as askGemini, but yields the answer piece by piece as Gemini writes it.
+ * @returns {AsyncGenerator<string>}
+ */
+exports.streamGemini = async function* (sources, question, history) {
+  const stream = await ai.models.generateContentStream({
+    model: config.chatModel,
+    contents: buildPrompt(sources, question, history),
+  });
+  for await (const chunk of stream) {
+    if (chunk.text) yield chunk.text;
+  }
+};
+
 exports.buildPrompt = buildPrompt;

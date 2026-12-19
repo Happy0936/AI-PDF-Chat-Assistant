@@ -17,7 +17,7 @@ module.exports = {
   // Comma-separated list of allowed frontend origins, e.g. "http://localhost:5173"
   corsOrigins: (process.env.CORS_ORIGIN || "http://localhost:5173")
     .split(",")
-    .map((o) => o.trim())
+    .map((o) => o.trim().replace(/\/+$/, "")) // "https://x.app/" -> "https://x.app"
     .filter(Boolean),
 
   // Upload limits

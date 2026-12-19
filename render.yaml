@@ -1,0 +1,20 @@
+# Render Blueprint for the backend API.
+# On Render: New > Blueprint > select this repository.
+# You will be asked for the two secret values marked "sync: false".
+services:
+  - type: web
+    name: ai-pdf-chat-backend
+    runtime: node
+    plan: free
+    rootDir: backend
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false # your Google Gemini API key
+      - key: CORS_ORIGIN
+        sync: false # your Vercel frontend URL, e.g. https://ai-pdf-chat.vercel.app
+      - key: NODE_VERSION
+        value: "22"

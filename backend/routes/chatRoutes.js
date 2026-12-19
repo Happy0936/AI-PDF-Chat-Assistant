@@ -28,6 +28,9 @@ router.post("/upload", upload.single("pdf"), chatController.uploadPDF);
 // JSON: { documentId, question, history? }
 router.post("/ask", chatController.askQuestion);
 
+// Same body, but the answer is streamed as it is written
+router.post("/ask/stream", chatController.askQuestionStream);
+
 router.delete("/:documentId", chatController.deleteDocument);
 
 module.exports = router;

@@ -27,5 +27,53 @@ export const askQuestion = (documentId, question, history) =>
     body: JSON.stringify({ documentId, question, history }),
   });
 
+/**
+ * Asks a question and receives the answer piece by piece.
+ * The server sends one JSON event per line (see backend chatController).
+ * @param {object} handlers - { onSources(sources), onToken(text) }
+ * @param {AbortSignal} [signal] - lets the caller stop the answer early
+ */
+export const askQuestionStream = async (documentId, question, history, handlers, signal) => {
+  let response;
+  try {
+    response = await fetch(`${API_URL}/api/chat/ask/stream`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ documentId, question, history }),
+      signal,
+    });
+  } catch (err) {
+    if (err.name === "AbortError") throw err;
+    throw new Error("Cannot reach the server. Is the backend running?", { cause: err });
+  }
+
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error || `Request failed (${response.status})`);
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  const handleLine = (line) => {
+    if (!line.trim()) return;
+    const event = JSON.parse(line);
+    if (event.type === "sources") handlers.onSources?.(event.sources);
+    else if (event.type === "token") handlers.onToken?.(event.text);
+    else if (event.type === "error") throw new Error(event.error);
+  };
+
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop(); // keep any incomplete line for the next read
+    lines.forEach(handleLine);
+  }
+  handleLine(buffer);
+};
+
 export const deleteDocument = (documentId) =>
   request(`/chat/${documentId}`, { method: "DELETE" }).catch(() => {});
