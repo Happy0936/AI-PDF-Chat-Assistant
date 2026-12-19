@@ -1,8 +1,43 @@
 # 📄 AI PDF Chat Assistant
 
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-Express-339933?logo=nodedotjs&logoColor=white)
+![Google Gemini](https://img.shields.io/badge/Google-Gemini-8E75B2?logo=googlegemini&logoColor=white)
+![LangChain](https://img.shields.io/badge/LangChain-RAG-1C3C3C?logo=langchain&logoColor=white)
+![Vercel](https://img.shields.io/badge/Frontend-Vercel-000000?logo=vercel&logoColor=white)
+![Render](https://img.shields.io/badge/Backend-Render-46E3B7?logo=render&logoColor=black)
+
 An AI-powered PDF question-answering application that allows users to upload PDF documents and ask questions about their content using a Retrieval-Augmented Generation (RAG) workflow.
 
 The application uses **React.js** for the frontend, **Node.js & Express.js** for the backend, **LangChain** for document retrieval, and **Google Gemini** for embeddings and context-aware answer generation.
+
+## 🌐 Live Demo
+
+**👉 [ai-pdf-chat-assistant-eight.vercel.app](https://ai-pdf-chat-assistant-eight.vercel.app)**
+
+> ⏳ The backend runs on Render's free plan and sleeps when nobody is using it. If the first upload is slow, wait about a minute while the server wakes up, then try again.
+
+![AI PDF Chat Assistant answering a question with page citations](docs/screenshot.png)
+
+*Asking a question about an uploaded report: the answer cites page numbers, and clicking a source shows the exact passage.*
+
+---
+
+## 📚 Table of Contents
+
+- [Features](#-features)
+- [Tech Stack](#-tech-stack)
+- [How It Works](#-how-it-works)
+- [Project Structure](#-project-structure)
+- [Installation](#️-installation)
+- [Environment Variables](#-environment-variables)
+- [Run the Application](#-run-the-application)
+- [API Endpoints](#-api-endpoints)
+- [Tests](#-tests)
+- [Deployment](#️-deployment)
+- [Use Cases](#-use-cases)
+- [Future Improvements](#-future-improvements)
+- [Author](#-author)
 
 ---
 
@@ -38,6 +73,7 @@ The application uses **React.js** for the frontend, **Node.js & Express.js** for
 | File Upload | Multer (in-memory) |
 | Markdown | react-markdown |
 | Testing | Node.js test runner |
+| Hosting | Vercel (frontend), Render (backend) |
 
 ---
 
@@ -68,6 +104,19 @@ Context-Aware Answer
 ```
 
 The system follows a **Retrieval-Augmented Generation (RAG)** approach. Instead of sending the entire document to the language model, it retrieves the most relevant chunks for the user's question and provides them as context to Gemini.
+
+**Step by step:**
+
+1. User uploads a PDF.
+2. `pdf-parse` extracts text from each page.
+3. Each page's text is divided into overlapping chunks tagged with the page number.
+4. Gemini generates embeddings for the chunks in batches.
+5. LangChain stores the embeddings in a `MemoryVectorStore` for that document.
+6. The user's question is converted into an embedding.
+7. Semantic similarity search retrieves the most relevant chunks.
+8. Retrieved context, recent chat history and the question are sent to Gemini.
+9. Gemini generates a context-aware response that cites page numbers.
+10. The answer and its sources are displayed on the React frontend.
 
 ---
 
@@ -103,6 +152,9 @@ AI-PDF-Chat-Assistant/
 │   │   └── main.jsx
 │   ├── package.json
 │   └── vite.config.js
+│
+├── docs/
+│   └── screenshot.png
 │
 ├── render.yaml
 ├── .gitignore
@@ -299,6 +351,18 @@ npm test
 
 ## ☁️ Deployment
 
+This project is live:
+
+| Part | URL |
+|---|---|
+| 🌐 Frontend (Vercel) | https://ai-pdf-chat-assistant-eight.vercel.app |
+| ⚙️ Backend API (Render) | https://ai-pdf-chat-backend-ueof.onrender.com |
+| ❤️ Health check | https://ai-pdf-chat-backend-ueof.onrender.com/api/health |
+
+Every push to `main` redeploys both automatically.
+
+To deploy your own copy, follow the steps below.
+
 The backend keeps uploaded documents in memory, so it needs an always-running server (not serverless functions). A simple free setup:
 
 | Part | Platform |
@@ -329,21 +393,6 @@ Back on Render, set `CORS_ORIGIN` to your Vercel URL (e.g. `https://ai-pdf-chat.
 
 ---
 
-## 🔄 RAG Workflow
-
-1. User uploads a PDF.
-2. `pdf-parse` extracts text from each page.
-3. Each page's text is divided into overlapping chunks tagged with the page number.
-4. Gemini generates embeddings for the chunks in batches.
-5. LangChain stores the embeddings in a `MemoryVectorStore` for that document.
-6. The user's question is converted into an embedding.
-7. Semantic similarity search retrieves the most relevant chunks.
-8. Retrieved context, recent chat history and the question are sent to Gemini.
-9. Gemini generates a context-aware response that cites page numbers.
-10. The answer and its sources are displayed on the React frontend.
-
----
-
 ## 🎯 Use Cases
 
 - Research paper analysis
@@ -361,7 +410,7 @@ Back on Render, set `CORS_ORIGIN` to your Vercel URL (e.g. `https://ai-pdf-chat.
 - Add persistent vector database storage
 - OCR support for scanned PDFs
 - Add user authentication
-- Deploy frontend and backend to cloud platforms
+- Automatic retry when the Gemini API is busy
 
 ---
 
